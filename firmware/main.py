@@ -1,16 +1,27 @@
 import struct
 import time
 
-from micropython import const
 from machine import ADC, I2CTarget, Pin
 from neopixel import NeoPixel
+
+from ppad import (
+    DEFAULT_ADDRESS,
+    FLAG_AUTO_PIXEL,
+    FLAG_LED_R,
+    FLAG_LED_G,
+    FLAG_LED_B,
+    REG_FLAGS,
+    REG_STATE,
+    REG_PIXEL_R,
+    REG_PIXEL_G,
+    REG_PIXEL_B,
+)
 
 # Configuration
 try:
     from config import I2C_ADDRESS
 except ImportError:
-    I2C_ADDRESS = ord("p")
-
+    I2C_ADDRESS = DEFAULT_ADDRESS
 
 # Inputs
 pot = ADC(Pin(26))
@@ -26,6 +37,14 @@ led_b = Pin(20, Pin.OUT)
 # NeoPixel
 pixel = NeoPixel(Pin(5), 1)
 
+RGB_RAINBOW = sum((
+    [(255, i, 0) for i in range(256)],        # [red,yellow)
+    [(255 - i, 255, 0) for i in range(256)],  # [yellow,green)
+    [(0, 255, i) for i in range(256)],        # [green,cyan)
+    [(0, 255 - i, 255) for i in range(256)],  # [cyan,blue)
+    [(i, 0, 255) for i in range(256)],        # [blue,magenta)
+), [])
+
 
 def main() -> None:
     try:
@@ -36,6 +55,7 @@ def main() -> None:
         except Exception:
             pass
         raise
+
 
 def _crash_handler(num_flashes: int = 5, duration: int = 50) -> None:
     led_g.high()
@@ -64,57 +84,36 @@ def _crash_handler(num_flashes: int = 5, duration: int = 50) -> None:
 
 
 def _main() -> None:
-    led = (led_r, led_g, led_b)
-    led_colors = [
-        7, # white
-        2, # green
-        4, # blue
-        1, # red
-    ]
+    assert REG_PIXEL_G == REG_PIXEL_R + 1
+    assert REG_PIXEL_B == REG_PIXEL_G + 1
 
-    pixel_colors = sum((
-        #[(i, 0, 0) for i in range(256)],           # [black,red)
-        [(255, i, 0) for i in range(256)],         # [red,yellow)
-        [(255 - i, 255, 0) for i in range(256)],   # [yellow,green)
-        [(0, 255, i) for i in range(256)],         # [green,cyan)
-        [(0, 255 - i, 255) for i in range(256)],   # [cyan,blue)
-        [(i, 0, 255) for i in range(256)],         # [blue,magenta)
-        #[(255, 0, 255 - i) for i in range(256)],  # [magenta,red)
-        #[(255, i, 255) for i in range(256)],       # [magenta,white)
-    ), [])
-
-
-    def irq_handler(i2c_target: I2CTarget):
-        flags = i2c_target.irq().flags()
-        if flags & I2CTarget.IRQ_END_READ:
-            print("controller read target at addr", i2c_target.memaddr)
-            mem[:2] = "xo"
-        if flags & I2CTarget.IRQ_END_WRITE:
-            print("controller wrote target at addr", i2c_target.memaddr)
-
-    mem = bytearray(8)
-    i2c = I2CTarget(addr=I2C_ADDRESS, mem=mem)
-    i2c.irq(irq_handler)
+    regs = bytearray(6)
+    i2c = I2CTarget(addr=I2C_ADDRESS, mem=regs)
 
     while True:
+        flags = regs[REG_FLAGS]
+
         # Update the current state.
         state = pot.read_u16() & 0xfffc
         if not button_a.value():
             state |= 1
         if not button_b.value():
             state |= 2
-        struct.pack_into("<H", mem, 0, state)
+        struct.pack_into("<H", regs, REG_STATE, state)
 
         # Update the NeoPixel.
-        pixel.fill(pixel_colors[((state >> 2) * len(pixel_colors)) >> 14])
+        if flags & FLAG_AUTO_PIXEL:
+            rgb = RGB_RAINBOW[((state >> 2) * len(RGB_RAINBOW)) >> 14]
+            regs[REG_PIXEL_R:REG_PIXEL_B + 1] = rgb
+        else:
+            rgb = regs[REG_PIXEL_R:REG_PIXEL_B + 1]
+        pixel.fill(rgb)
         pixel.write()
 
         # Update the Tiny2040 LED.
-        rgb = led_colors[state & 3]
-
-        led_r.value(rgb & 1 == 0)
-        led_g.value(rgb & 2 == 0)
-        led_b.value(rgb & 4 == 0)
+        led_r.value(flags & FLAG_LED_R == 0)
+        led_g.value(flags & FLAG_LED_G == 0)
+        led_b.value(flags & FLAG_LED_B == 0)
 
         time.sleep_ms(10)
 
