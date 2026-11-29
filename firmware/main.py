@@ -23,6 +23,7 @@ try:
 except ImportError:
     I2C_ADDRESS = DEFAULT_ADDRESS
 
+
 # Inputs
 pot = ADC(Pin(26))
 
@@ -37,6 +38,7 @@ led_b = Pin(20, Pin.OUT)
 # NeoPixel
 pixel = NeoPixel(Pin(5), 1)
 
+
 RGB_RAINBOW = sum((
     [(255, i, 0) for i in range(256)],        # [red,yellow)
     [(255 - i, 255, 0) for i in range(256)],  # [yellow,green)
@@ -46,44 +48,7 @@ RGB_RAINBOW = sum((
 ), [])
 
 
-def main() -> None:
-    try:
-        _main()
-    except Exception:
-        try:
-            _crash_handler()
-        except Exception:
-            pass
-        raise
-
-
-def _crash_handler(num_flashes: int = 5, duration: int = 50) -> None:
-    led_g.high()
-    led_b.high()
-
-    flash_steps = num_flashes * 2 + 1
-    for i in range(flash_steps):
-        if i & 1:
-            # both red
-            led_r.low()
-            pixel.fill((255, 0, 0))
-        else:
-            # both black
-            led_r.high()
-            pixel.fill((0, 0, 0))
-
-        pixel.write()
-        time.sleep_ms(duration)
-
-        if not i & 1:
-            time.sleep_ms(duration)
-
-    pause_steps = flash_steps - 2
-    time.sleep_ms(duration * pause_steps)
-    led_r.low()
-
-
-def _main() -> None:
+def main_loop() -> None:
     assert REG_PIXEL_G == REG_PIXEL_R + 1
     assert REG_PIXEL_B == REG_PIXEL_G + 1
 
@@ -116,6 +81,40 @@ def _main() -> None:
         led_b.value(flags & FLAG_LED_B == 0)
 
         time.sleep_ms(10)
+
+
+def main() -> None:
+    try:
+        main_loop()
+    except Exception:
+        try:
+            crash_animation()
+        except Exception:
+            pass
+        raise
+
+
+def crash_animation(num_flashes: int = 5, duration: int = 50) -> None:
+    led_g.high()
+    led_b.high()
+
+    for i in range(num_flashes * 2 + 1):
+        if i & 1:
+            # both red
+            led_r.low()
+            pixel.fill((255, 0, 0))
+        else:
+            # both black
+            led_r.high()
+            pixel.fill((0, 0, 0))
+
+        pixel.write()
+        time.sleep_ms(duration)
+
+        if not i & 1:
+            time.sleep_ms(duration)
+
+    led_r.low()
 
 
 if __name__ == "__main__":
