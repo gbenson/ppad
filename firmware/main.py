@@ -1,27 +1,22 @@
+import machine
 import struct
 import time
 
-from machine import ADC, I2CTarget, Pin
+from machine import ADC, I2CTarget, Pin, freq
 from neopixel import NeoPixel
 
-from ppad import (
-    DEFAULT_ADDRESS,
-    FLAG_AUTO_PIXEL,
-    FLAG_LED_R,
-    FLAG_LED_G,
-    FLAG_LED_B,
-    REG_FLAGS,
-    REG_STATE,
-    REG_PIXEL_R,
-    REG_PIXEL_G,
-    REG_PIXEL_B,
-)
+from ppad import DEFAULT_ADDRESS, Register
+
 
 # Configuration
 try:
     from config import I2C_ADDRESS
 except ImportError:
     I2C_ADDRESS = DEFAULT_ADDRESS
+try:
+    from config import SPIN_WAIT_MS as DEFAULT_SPIN_WAIT_MS
+except ImportError:
+    DEFAULT_SPIN_WAIT_MS = const(10)
 
 
 # Inputs
@@ -39,24 +34,53 @@ led_b = Pin(20, Pin.OUT)
 pixel = NeoPixel(Pin(5), 1)
 
 
-RGB_RAINBOW = sum((
-    [(255, i, 0) for i in range(256)],        # [red,yellow)
-    [(255 - i, 255, 0) for i in range(256)],  # [yellow,green)
-    [(0, 255, i) for i in range(256)],        # [green,cyan)
-    [(0, 255 - i, 255) for i in range(256)],  # [cyan,blue)
-    [(i, 0, 255) for i in range(256)],        # [blue,magenta)
-), [])
+last_write_addr = None
+
+def on_end_write(i2c_target: I2CTarget) -> None:
+    global last_write_addr
+    write_addr = i2c_target.memaddr
+    if last_write_addr is None or write_addr < last_write_addr:
+        last_write_addr = write_addr
 
 
 def main_loop() -> None:
-    assert REG_PIXEL_G == REG_PIXEL_R + 1
-    assert REG_PIXEL_B == REG_PIXEL_G + 1
+    regs = bytearray(18)
+    struct.pack_into("<I", regs, Register.CPU_HZ, freq())
+    regs[Register.SPIN_WAIT_MS] = DEFAULT_SPIN_WAIT_MS
 
-    regs = bytearray(6)
+    # Force an update of the NeoPixel and status LED
+    global last_write_addr
+    last_write_addr = Register.NEOPIXEL_R
+
     i2c = I2CTarget(addr=I2C_ADDRESS, mem=regs)
+    i2c.irq(on_end_write, trigger=I2CTarget.IRQ_END_WRITE)
 
     while True:
-        flags = regs[REG_FLAGS]
+        if last_write_addr is not None:
+            # Handle CPU frequency changes.
+            if last_write_addr <= Register.CPU_HZ:
+                new_freq = struct.unpack_from("<I", regs, Register.CPU_HZ)[0]
+                print(f"Setting CPU frequency to {new_freq} Hz")
+                try:
+                    freq(new_freq)
+                except ValueError
+                    pass
+                struct.pack_into("<I", regs, Register.CPU_HZ, freq())
+
+            # Handle NeoPixel updates.
+            if last_write_addr <= Register.NEOPIXEL_B:
+                pixel.fill(regs[Register.NEOPIXEL_R:Register.NEOPIXEL_R + 3])
+                pixel.write()
+
+            # Handle status LED updates.
+            if last_write_addr <= Register.LED_R:
+                led_r.value(not regs[Register.LED_R])
+            if last_write_addr <= Register.LED_G:
+                led_g.value(not regs[Register.LED_G])
+            if last_write_addr <= Register.LED_B:
+                led_b.value(not regs[Register.LED_B])
+
+            last_write_addr = None
 
         # Update the current state.
         state = pot.read_u16() & 0xfffc
@@ -64,23 +88,9 @@ def main_loop() -> None:
             state |= 1
         if not button_b.value():
             state |= 2
-        struct.pack_into("<H", regs, REG_STATE, state)
+        struct.pack_into("<H", regs, Register.STATE, state)
 
-        # Update the NeoPixel.
-        if flags & FLAG_AUTO_PIXEL:
-            rgb = RGB_RAINBOW[((state >> 2) * len(RGB_RAINBOW)) >> 14]
-            regs[REG_PIXEL_R:REG_PIXEL_B + 1] = rgb
-        else:
-            rgb = regs[REG_PIXEL_R:REG_PIXEL_B + 1]
-        pixel.fill(rgb)
-        pixel.write()
-
-        # Update the Tiny2040 LED.
-        led_r.value(flags & FLAG_LED_R == 0)
-        led_g.value(flags & FLAG_LED_G == 0)
-        led_b.value(flags & FLAG_LED_B == 0)
-
-        time.sleep_ms(10)
+        time.sleep_ms(regs[Register.SPIN_WAIT_MS])
 
 
 def main() -> None:
