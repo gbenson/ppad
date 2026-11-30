@@ -6,6 +6,27 @@ from micropython import const
 DEFAULT_ADDRESS = const(0x70)  # ord("p")
 
 
+class _PPad:
+    def __init__(self, i2c: I2C, address: int = DEFAULT_ADDRESS):
+        self._i2c = i2c
+        self._addr = address
+
+    def read(self, reg: int, n: int) -> bytes:
+        return self._i2c.readfrom_mem(self._addr, reg, n)
+
+    def write(self, reg: int, data: bytes) -> None:
+        self._i2c.writeto_mem(self._addr, reg, data)
+
+    def read_uint16(self, reg: int) -> int:
+        return struct.unpack("<H", self.read(reg, 2))[0]
+
+    def read_3uint8(self, reg: int) -> tuple[int, int, int]:
+        return struct.unpack("3B", self.read(reg, 3))
+
+    def write_3uint8(self, reg: int, value: tuple[int, int, int]) -> None:
+        self.write(reg, bytearray(value))
+
+
 class State:
     BUTTON_A = const(0x0001)
     BUTTON_B = const(0x0002)
@@ -13,6 +34,27 @@ class State:
 
     def __init__(self):
         self._encoded = -1
+
+    @property
+    def position(self) -> int:
+        return self._encoded & self.POSITION
+
+    def pressed(self, button: int) -> bool:
+        return bool(self._encoded & button)
+
+
+class LED:
+    def __init__(self, pad: _PPad, base_register: int):
+        self._pad = pad
+        self._reg = base_register
+
+    @property
+    def rgb(self) -> tuple[int, int, int]:
+        return tuple(self._pad.read_3uint8(self._reg))
+
+    @rgb.setter
+    def rgb(self, rgb: tuple[int, int, int]) -> None:
+        self._pad.write_3uint8(self._reg, rgb)
 
 
 class PPad:
@@ -34,15 +76,21 @@ class PPad:
     # cpu_freq LSB   = const(0x0f)  # CPU frequency MSB
 
     def __init__(self, i2c: I2C, address: int = DEFAULT_ADDRESS):
-        self._i2c = i2c
-        self._addr = address
+        self._pad = _PPad(i2c, address)
+        self._led = LED(self._pad, self.REG_LED_R)
+        self._pixel = LED(self._pad, self.REG_NEOPIXEL_R)
         self._state = State()
 
-    def read(self) -> State:
-        state = self._state
-        state._encoded = self._read_uint16(self.REG_STATE)
-        return state
+    @property
+    def led(self) -> LED:
+        return self._led
 
-    def _read_uint16(self, reg: int) -> int:
-        buffer = self._i2c.readfrom_mem(self._addr, reg, 2)
-        return struct.unpack("<H", buffer)[0]
+    @property
+    def pixel(self) -> LED:
+        return self._pixel
+
+    @property
+    def state(self) -> State:
+        state = self._state
+        state._encoded = self._pad.read_uint16(self.REG_STATE)
+        return state
