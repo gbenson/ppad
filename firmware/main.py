@@ -1,11 +1,16 @@
-import machine
 import struct
 import time
 
+try:
+    from collections.abc import Sequence
+except ImportError:
+    pass
+
 from machine import ADC, I2CTarget, Pin, freq
+from micropython import const
 from neopixel import NeoPixel
 
-from ppad import DEFAULT_ADDRESS, Register
+from ppad import DEFAULT_ADDRESS, PPad, State
 
 
 # Configuration
@@ -19,78 +24,93 @@ except ImportError:
     DEFAULT_SPIN_WAIT_MS = const(10)
 
 
-# Inputs
+# User inputs
 pot = ADC(Pin(26))
 
 button_a = Pin(6, Pin.IN, Pin.PULL_UP)
 button_b = Pin(7, Pin.IN, Pin.PULL_UP)
+
 
 # Tiny2040 LED
 led_r = Pin(18, Pin.OUT)
 led_g = Pin(19, Pin.OUT)
 led_b = Pin(20, Pin.OUT)
 
+def set_status(rgb: Sequence[int]) -> None:
+    r, g, b = rgb
+    led_r.value(not r)
+    led_g.value(not g)
+    led_b.value(not b)
+
+
 # NeoPixel
 pixel = NeoPixel(Pin(5), 1)
 
+def set_pixel(rgb: Sequence[int]) -> None:
+    pixel[0] = rgb
+    pixel.write()
 
-last_write_addr = None
 
-def on_end_write(i2c_target: I2CTarget) -> None:
-    global last_write_addr
-    write_addr = i2c_target.memaddr
-    if last_write_addr is None or write_addr < last_write_addr:
-        last_write_addr = write_addr
+# Colors
+BLACK = const((0, 0, 0))
+RED = const((255, 0, 0))
+YELLOW = const((255, 255, 0))
+GREEN = const((0, 255, 0))
+
+
+# I2C
+class IRQHandler:
+    def __init__(self, i2c_target: I2CTarget) -> None:
+        self._called = False
+        self._irq = i2c_target.irq(self, trigger=I2CTarget.IRQ_END_WRITE)
+
+    def __call__(self, i2c_target: I2CTarget) -> None:
+        self._called = True
+
+    @property
+    def called(self) -> bool:
+        if (result := self._called):
+            self._called = False
+        return result
 
 
 def main_loop() -> None:
-    regs = bytearray(18)
-    struct.pack_into("<I", regs, Register.CPU_HZ, freq())
-    regs[Register.SPIN_WAIT_MS] = DEFAULT_SPIN_WAIT_MS
+    set_pixel(BLACK)
+    set_status(YELLOW)
 
-    # Force an update of the NeoPixel and status LED
-    global last_write_addr
-    last_write_addr = Register.NEOPIXEL_R
+    regs = bytearray(16)
+    regs[PPad.REG_SPIN_WAIT_MS] = DEFAULT_SPIN_WAIT_MS
+    struct.pack_into("<I", regs, PPad.REG_CPU_FREQ_HZ, freq())
 
     i2c = I2CTarget(addr=I2C_ADDRESS, mem=regs)
-    i2c.irq(on_end_write, trigger=I2CTarget.IRQ_END_WRITE)
+    irq_handler = IRQHandler(i2c)
 
+    set_status(BLACK)
     while True:
-        if last_write_addr is not None:
-            # Handle CPU frequency changes.
-            if last_write_addr <= Register.CPU_HZ:
-                new_freq = struct.unpack_from("<I", regs, Register.CPU_HZ)[0]
+        # Update current state.
+        state = pot.read_u16() & State.POSITION
+        if not button_a.value():
+            state |= State.BUTTON_A
+        if not button_b.value():
+            state |= State.BUTTON_B
+        struct.pack_into("<H", regs, PPad.REG_STATE, state)
+
+        if irq_handler.called:
+            set_status(regs[PPad.REG_LED_R:PPad.REG_LED_R + 3])
+            set_pixel(regs[PPad.REG_NEOPIXEL_R:PPad.REG_NEOPIXEL_R + 3])
+
+            new_freq = struct.unpack_from("<I", regs, PPad.REG_CPU_FREQ_HZ)[0]
+            if new_freq != freq():
                 print(f"Setting CPU frequency to {new_freq} Hz")
                 try:
                     freq(new_freq)
-                except ValueError
-                    pass
-                struct.pack_into("<I", regs, Register.CPU_HZ, freq())
+                except Exception as e:
+                    print(f"FAIL: {type(e)}: {e}")
+                new_freq = freq()
+                print(f"CPU frequency now {new_freq} Hz")
+                struct.pack_into("<I", regs, PPad.REG_CPU_FREQ_HZ, new_freq)
 
-            # Handle NeoPixel updates.
-            if last_write_addr <= Register.NEOPIXEL_B:
-                pixel.fill(regs[Register.NEOPIXEL_R:Register.NEOPIXEL_R + 3])
-                pixel.write()
-
-            # Handle status LED updates.
-            if last_write_addr <= Register.LED_R:
-                led_r.value(not regs[Register.LED_R])
-            if last_write_addr <= Register.LED_G:
-                led_g.value(not regs[Register.LED_G])
-            if last_write_addr <= Register.LED_B:
-                led_b.value(not regs[Register.LED_B])
-
-            last_write_addr = None
-
-        # Update the current state.
-        state = pot.read_u16() & 0xfffc
-        if not button_a.value():
-            state |= 1
-        if not button_b.value():
-            state |= 2
-        struct.pack_into("<H", regs, Register.STATE, state)
-
-        time.sleep_ms(regs[Register.SPIN_WAIT_MS])
+        time.sleep_ms(regs[PPad.REG_SPIN_WAIT_MS])
 
 
 def main() -> None:
@@ -109,16 +129,11 @@ def crash_animation(num_flashes: int = 5, duration: int = 50) -> None:
     led_b.high()
 
     for i in range(num_flashes * 2 + 1):
-        if i & 1:
-            # both red
-            led_r.low()
-            pixel.fill((255, 0, 0))
-        else:
-            # both black
-            led_r.high()
-            pixel.fill((0, 0, 0))
+        color = RED if i & 1 else BLACK
 
-        pixel.write()
+        set_status(color)
+        set_pixel(color)
+
         time.sleep_ms(duration)
 
         if not i & 1:
