@@ -6,7 +6,7 @@ try:
 except ImportError:
     pass
 
-from machine import ADC, I2CTarget, Pin, freq
+from machine import ADC, I2CTarget, Pin
 from micropython import const
 from neopixel import NeoPixel
 
@@ -80,7 +80,6 @@ def main_loop() -> None:
 
     regs = bytearray(16)
     regs[PPad.REG_SPIN_WAIT_MS] = DEFAULT_SPIN_WAIT_MS
-    struct.pack_into("<I", regs, PPad.REG_CPU_FREQ_HZ, freq())
 
     i2c = I2CTarget(addr=I2C_ADDRESS, mem=regs)
     irq_handler = IRQHandler(i2c)
@@ -98,17 +97,6 @@ def main_loop() -> None:
         if irq_handler.called:
             set_status(regs[PPad.REG_LED_R:PPad.REG_LED_R + 3])
             set_pixel(regs[PPad.REG_NEOPIXEL_R:PPad.REG_NEOPIXEL_R + 3])
-
-            new_freq = struct.unpack_from("<I", regs, PPad.REG_CPU_FREQ_HZ)[0]
-            if new_freq != freq():
-                print(f"Setting CPU frequency to {new_freq} Hz")
-                try:
-                    freq(new_freq)
-                except Exception as e:
-                    print(f"FAIL: {type(e)}: {e}")
-                new_freq = freq()
-                print(f"CPU frequency now {new_freq} Hz")
-                struct.pack_into("<I", regs, PPad.REG_CPU_FREQ_HZ, new_freq)
 
         time.sleep_ms(regs[PPad.REG_SPIN_WAIT_MS])
 

@@ -69,11 +69,11 @@ class PPad:
     REG_NEOPIXEL_R   = const(0x08)  # NeoPixel R
     REG_NEOPIXEL_G   = const(0x09)  # NeoPixel G
     REG_NEOPIXEL_B   = const(0x0a)  # NeoPixel B
-    REG_SPIN_WAIT_MS = const(0x0b)  # Main loop delay
-    REG_CPU_FREQ_HZ  = const(0x0c)  # CPU frequency LSB
-    # cpu_freq 3of4  = const(0x0d)  # CPU frequency bits 8-15
-    # cpu_freq 2of4  = const(0x0e)  # CPU frequency bits 16-23
-    # cpu_freq LSB   = const(0x0f)  # CPU frequency MSB
+    # reserved 11    = const(0x0b)
+    # reserved 12    = const(0x0c)
+    # reserved 13    = const(0x0d)
+    # reserved 14    = const(0x0e)
+    REG_SPIN_WAIT_MS = const(0x0f)  # Main loop delay
 
     def __init__(self, i2c: I2C, address: int = DEFAULT_ADDRESS):
         self._pad = _PPad(i2c, address)
