@@ -37,7 +37,8 @@ class State:
 
     @property
     def position(self) -> int:
-        return self._encoded & self.POSITION
+        position = self._encoded & self.POSITION  # max(position) is 0xfffc;
+        return position | (position >> 14)  # make max(self.position) be 0xffff
 
     def pressed(self, button: int) -> bool:
         return bool(self._encoded & button)

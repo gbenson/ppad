@@ -24,11 +24,45 @@ except ImportError:
     DEFAULT_SPIN_WAIT_MS = const(10)
 
 
-# User inputs
-pot = ADC(Pin(26))
-
+# Buttons
 button_a = Pin(6, Pin.IN, Pin.PULL_UP)
 button_b = Pin(7, Pin.IN, Pin.PULL_UP)
+
+
+# Knob
+class Potentiometer:
+    _max_cooked = State.POSITION
+
+    def __init__(self, adc_pin: Pin):
+        self._adc = ADC(adc_pin)
+
+        # set initial range to 1% from each end
+        self._min_raw = 0xffff // 100
+        self._max_raw = 0xffff - self._min_raw
+
+        self._recalc()
+
+    def _recalc(self) -> None:
+        self._scale = self._max_cooked / (self._max_raw - self._min_raw)
+
+    def read_u16(self) -> int:
+        raw = self._adc.read_u16()
+
+        need_recalc = False
+        if raw < self._min_raw:
+            self._min_raw = raw
+            need_recalc = True
+        elif raw > self._max_raw:
+            self._max_raw = raw
+            need_recalc = True
+
+        if need_recalc:
+            self._recalc()
+
+        return round(self._scale * (raw - self._min_raw))
+
+
+pot = Potentiometer(Pin(26))
 
 
 # Tiny2040 LED
