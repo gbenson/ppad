@@ -59,22 +59,22 @@ class LED:
 
 
 class PPad:
-    REG_STATE        = const(0x00)  # ADC+buttons LSB
-    _REG_STATE_MSB   = const(0x01)  # ADC+buttons MSB
-    # reserved2      = const(0x02)
-    # reserved3      = const(0x03)
-    # reserved4      = const(0x04)
-    REG_LED_R        = const(0x05)  # Status LED R
-    REG_LED_G        = const(0x06)  # Status LED G
-    REG_LED_B        = const(0x07)  # Status LED B
-    REG_NEOPIXEL_R   = const(0x08)  # NeoPixel R
-    REG_NEOPIXEL_G   = const(0x09)  # NeoPixel G
-    REG_NEOPIXEL_B   = const(0x0a)  # NeoPixel B
-    # reserved 11    = const(0x0b)
-    # reserved 12    = const(0x0c)
-    # reserved 13    = const(0x0d)
-    # reserved 14    = const(0x0e)
-    REG_SPIN_WAIT_MS = const(0x0f)  # Main loop delay
+    REG_STATE         = const(0x00)  # ADC+buttons LSB
+    _REG_STATE_MSB    = const(0x01)  # ADC+buttons MSB
+    # reserved 2      = const(0x02)
+    # reserved 3      = const(0x03)
+    # reserved 4      = const(0x04)
+    REG_LED_R         = const(0x05)  # Status LED R
+    REG_LED_G         = const(0x06)  # Status LED G
+    REG_LED_B         = const(0x07)  # Status LED B
+    REG_NEOPIXEL_R    = const(0x08)  # NeoPixel R
+    REG_NEOPIXEL_G    = const(0x09)  # NeoPixel G
+    REG_NEOPIXEL_B    = const(0x0a)  # NeoPixel B
+    # reserved 11     = const(0x0b)
+    # reserved 12     = const(0x0c)
+    # reserved 13     = const(0x0d)
+    # reserved 14     = const(0x0e)
+    REG_LOOP_DELAY_MS = const(0x0f)  # Main loop delay
 
     def __init__(self, i2c: I2C, address: int = DEFAULT_ADDRESS):
         self._pad = _PPad(i2c, address)

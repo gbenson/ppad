@@ -19,9 +19,9 @@ try:
 except ImportError:
     I2C_ADDRESS = DEFAULT_ADDRESS
 try:
-    from config import SPIN_WAIT_MS as DEFAULT_SPIN_WAIT_MS
+    from config import LOOP_DELAY_MS as DEFAULT_LOOP_DELAY_MS
 except ImportError:
-    DEFAULT_SPIN_WAIT_MS = const(10)
+    DEFAULT_LOOP_DELAY_MS = const(10)
 
 
 # Buttons
@@ -113,7 +113,7 @@ def main_loop() -> None:
     set_status(YELLOW)
 
     regs = bytearray(16)
-    regs[PPad.REG_SPIN_WAIT_MS] = DEFAULT_SPIN_WAIT_MS
+    regs[PPad.REG_LOOP_DELAY_MS] = DEFAULT_LOOP_DELAY_MS
 
     i2c = I2CTarget(addr=I2C_ADDRESS, mem=regs)
     irq_handler = IRQHandler(i2c)
@@ -132,7 +132,7 @@ def main_loop() -> None:
             set_status(regs[PPad.REG_LED_R:PPad.REG_LED_R + 3])
             set_pixel(regs[PPad.REG_NEOPIXEL_R:PPad.REG_NEOPIXEL_R + 3])
 
-        time.sleep_ms(regs[PPad.REG_SPIN_WAIT_MS])
+        time.sleep_ms(regs[PPad.REG_LOOP_DELAY_MS])
 
 
 def main() -> None:
