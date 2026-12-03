@@ -1,0 +1,9 @@
+{
+  "deps": [
+    ["github:gbenson/ppad", "main"]
+  ],
+  "urls": [
+    ["boot.py", "boot.py"],
+    ["main.py", "main.py"]
+  ]
+}
