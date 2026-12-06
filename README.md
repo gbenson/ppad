@@ -2,6 +2,8 @@
 
 A DIY I2C paddle controller, for Pong, Breakout, etc.
 
+![A PPad plugged into a Tufty 2350 running a test app](assets/20261206_150309.jpg)
+
 ## Getting started
 
 To start using PPad in your project, you first need get the `ppad.py`
