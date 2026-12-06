@@ -51,5 +51,5 @@ while True:
         level if b else 255 - level,
         255 - level if b else level,
     )
-	time.sleep_ms(10)
+    time.sleep_ms(10)
 ```
